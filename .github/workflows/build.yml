@@ -105,6 +105,32 @@ jobs:
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
 
+          python3 - << 'EOF'
+          import os, subprocess, sys, tempfile
+          sys.path.insert(0, "build-system/Make")
+          import GenerateProfiles
+
+          p12_path = "build-system/fake-codesigning/certs/SelfSigned.p12"
+          signing_identity = GenerateProfiles.get_signing_identity_from_p12(p12_path, "")
+          keychain_name = GenerateProfiles.setup_temp_keychain(p12_path, "")
+          profiles_dir = "build-system/fake-codesigning/profiles"
+          try:
+              for name in sorted(os.listdir(profiles_dir)):
+                  if not name.endswith(".mobileprovision"):
+                      continue
+                  path = os.path.join(profiles_dir, name)
+                  xml = subprocess.check_output(["security", "cms", "-D", "-i", path])
+                  tmp_plist = tempfile.mktemp(suffix=".plist")
+                  with open(tmp_plist, "wb") as f:
+                      f.write(xml)
+                  subprocess.run(["plutil", "-replace", "ExpirationDate", "-date", "2029-12-31T00:00:00Z", tmp_plist], check=True)
+                  subprocess.run(["plutil", "-remove", "DER-Encoded-Profile", tmp_plist], check=False)
+                  subprocess.run(["security", "cms", "-S", "-k", keychain_name, "-N", signing_identity, "-i", tmp_plist, "-o", path], check=True)
+                  os.unlink(tmp_plist)
+                  print("Renewed fake provisioning profile:", name)
+          finally:
+              GenerateProfiles.cleanup_temp_keychain(keychain_name)
+          EOF
           python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
           python3 -u build-system/Make/Make.py \
             --overrideXcodeVersion \
