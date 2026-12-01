@@ -219,7 +219,7 @@ public func stealthGramSettingsController(context: AccountContext) -> ViewContro
         stateTick.get()
     )
     |> deliverOnMainQueue
-    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, StealthGramSettingsArguments)) in
         let isRu = presentationData.strings.baseLanguageCode == "ru"
         let shieldsCount = config.activeShieldCount
         let eventsCount = StealthRadarStore.shared.events().count
@@ -348,7 +348,7 @@ public func stealthRadarController(context: AccountContext) -> ViewController {
     let stateTick = ValuePromise<Int>(0, ignoreRepeated: false)
     let tickCounter = Atomic<Int>(value: 0)
 
-    var openPeerImpl: ((PeerId) -> Void)?
+    var openPeerImpl: ((EnginePeer.Id) -> Void)?
 
     let arguments = StealthRadarArguments(
         clearEvents: {
@@ -357,7 +357,7 @@ public func stealthRadarController(context: AccountContext) -> ViewController {
             stateTick.set(next)
         },
         openPeer: { rawPeerId in
-            openPeerImpl?(PeerId(rawPeerId))
+            openPeerImpl?(EnginePeer.Id(rawPeerId))
         }
     )
 
@@ -366,7 +366,7 @@ public func stealthRadarController(context: AccountContext) -> ViewController {
         stateTick.get()
     )
     |> deliverOnMainQueue
-    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, Any)) in
+    |> map { presentationData, _ -> (ItemListControllerState, (ItemListNodeState, StealthRadarArguments)) in
         let isRu = presentationData.strings.baseLanguageCode == "ru"
         let events = StealthRadarStore.shared.events()
         let formatter = DateFormatter()

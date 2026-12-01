@@ -346,10 +346,11 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
     private var stealthScreenCaptureObserver: NSObjectProtocol?
 
     private func updateStealthScreenCaptureShield() {
-        let shouldHide = StealthCoreConfig.shared.screenshotGuard && UIScreen.main.isCaptured
         guard let window = self.window else {
             return
         }
+        let isCaptured = window.windowScene?.screen.isCaptured ?? false
+        let shouldHide = StealthCoreConfig.shared.screenshotGuard && isCaptured
         if shouldHide {
             if self.stealthScreenShieldView == nil {
                 let effect = UIBlurEffect(style: .systemChromeMaterial)
@@ -385,7 +386,9 @@ private func extractAccountManagerState(records: AccountRecordsView<TelegramAcco
             object: nil,
             queue: .main
         ) { [weak self] _ in
-            self?.updateStealthScreenCaptureShield()
+            DispatchQueue.main.async { [weak self] in
+                self?.updateStealthScreenCaptureShield()
+            }
         }
         DispatchQueue.main.async { [weak self] in
             self?.updateStealthScreenCaptureShield()
