@@ -19,39 +19,40 @@ jobs:
           submodules: 'recursive'
           fetch-depth: '0'
 
-      - name: Bootstrap missing submodules (ZIP upload fallback)
+      - name: Bootstrap missing submodules at exact pinned commits
         run: |
           python3 - << 'EOF'
-          import os, re, subprocess
+          import os, shutil, subprocess
 
-          if not os.path.exists(".gitmodules"):
-              raise SystemExit(0)
+          pinned = {
+              "build-system/bazel-rules/apple_support": ("https://github.com/bazelbuild/apple_support.git", "872de7149cfbcaaf854c7867e98b6d4798ba0d27"),
+              "build-system/bazel-rules/rules_apple": ("https://github.com/ali-fareed/rules_apple.git", "485016eb5b0948cc17307064e7977a6d68e94046"),
+              "build-system/bazel-rules/rules_swift": ("https://github.com/bazelbuild/rules_swift.git", "dd10a2497a691237eb9716586acee1a9c4fe3e59"),
+              "build-system/bazel-rules/rules_xcodeproj": ("https://github.com/MobileNativeFoundation/rules_xcodeproj.git", "f6a54168d19f917d0630e7d4efa8f2f9fa0ddc36"),
+              "submodules/TgVoipWebrtc/tgcalls": ("https://github.com/TelegramMessenger/tgcalls.git", "c1de0882de9013df246252129b95430f48b20eec"),
+              "submodules/tlottie/tlottie": ("https://github.com/dkaraush/tlottie.git", "92df98dc209bc39b1e567ec74a8c86a0af5239de"),
+              "third-party/dav1d/dav1d": ("https://github.com/ali-fareed/dav1d.git", "330e20672e85f9de1678dccd6957845898ef57a1"),
+              "third-party/libvpx/libvpx": ("https://github.com/webmproject/libvpx.git", "e7bfd8b6c230a6824e7fd1efa2378a7322986128"),
+              "third-party/mtproto-engine": ("https://github.com/TelegramMessenger/mtproto-engine.git", "da4b2170210aab0430c4ff18c032991f3030cf45"),
+              "third-party/td/td": ("https://github.com/tdlib/td.git", "e894536b2f46caad93f997448d2daff9431b19dd"),
+              "third-party/wallet-engine/wallet-engine": ("https://github.com/i582/wallet-engine.git", "e59e0d89d7ee90c388bf36e3334c5b276f396697"),
+              "third-party/webrtc/webrtc": ("https://github.com/ali-fareed/webrtc.git", "590a8b23dd8ee1b747217645f300cb2a8bb26f30"),
+          }
 
-          entries = []
-          path, url = None, None
-          with open(".gitmodules", "r", encoding="utf-8") as f:
-              for raw in f:
-                  line = raw.strip()
-                  if line.startswith("[submodule"):
-                      if path and url:
-                          entries.append((path, url))
-                      path, url = None, None
-                  elif line.startswith("path"):
-                      path = line.split("=", 1)[1].strip()
-                  elif line.startswith("url"):
-                      url = line.split("=", 1)[1].strip()
-              if path and url:
-                  entries.append((path, url))
-
-          for sub_path, sub_url in entries:
-              if sub_url.startswith("../"):
-                  sub_url = "https://github.com/TelegramMessenger/" + os.path.basename(sub_url)
+          for sub_path, (sub_url, sha) in pinned.items():
               needs_clone = not os.path.exists(sub_path) or len(os.listdir(sub_path)) == 0
               if needs_clone:
-                  print(f"Bootstrapping empty submodule: {sub_path} <- {sub_url}")
+                  print(f"Bootstrapping {sub_path} @ {sha} <- {sub_url}")
                   if os.path.exists(sub_path):
-                      os.rmdir(sub_path)
-                  subprocess.run(["git", "clone", "--depth", "1", "--recursive", sub_url, sub_path], check=True)
+                      shutil.rmtree(sub_path)
+                  os.makedirs(sub_path, exist_ok=True)
+                  subprocess.run(["git", "init"], cwd=sub_path, check=True)
+                  subprocess.run(["git", "remote", "add", "origin", sub_url], cwd=sub_path, check=True)
+                  res = subprocess.run(["git", "fetch", "--depth", "1", "origin", sha], cwd=sub_path)
+                  if res.returncode != 0:
+                      subprocess.run(["git", "fetch", "--filter=blob:none", "origin"], cwd=sub_path, check=True)
+                  subprocess.run(["git", "checkout", "--force", sha], cwd=sub_path, check=True)
+                  subprocess.run(["git", "submodule", "update", "--init", "--recursive"], cwd=sub_path, check=False)
           EOF
 
       - name: Select Xcode
