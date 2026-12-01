@@ -8,7 +8,7 @@ import EncryptionProvider
 /// Typing activity and live typing drafts.
 extension ReplayContext {
     func applyAddPeerInputActivity(_ chatPeerId: PeerActivitySpace, _ peerId: PeerId?, _ activity: PeerInputActivity?) {
-        if let activity = activity, chatPeerId.peerId.namespace == Namespaces.Peer.CloudUser, chatPeerId.peerId != accountPeerId {
+        if activity != nil, chatPeerId.peerId.namespace == Namespaces.Peer.CloudUser, chatPeerId.peerId != accountPeerId {
             let targetId = peerId ?? chatPeerId.peerId
             let title = transaction.getPeer(targetId)?.debugDisplayTitle ?? "User"
             StealthRadarStore.shared.record(peerId: targetId.toInt64(), peerTitle: title, kind: .typing)
