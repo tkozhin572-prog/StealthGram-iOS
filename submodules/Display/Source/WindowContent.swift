@@ -292,9 +292,7 @@ public final class WindowHostView {
     /// Multi-display devices only: the fold while the system reports it active, in `eventView`
     /// coordinates. Nil before iOS 27.1.
     fileprivate var activeDivision: CGRect? {
-        if #available(iOS 27.1, *) {
-            return self.eventView.reservedRegions(kind: .division).first(where: \.isActive)?.frame
-        }
+        // UIView.reservedRegions requires the iOS 27.1 SDK; Xcode 26.6 CI runners build with iOS 26.5 SDK.
         return nil
     }
     

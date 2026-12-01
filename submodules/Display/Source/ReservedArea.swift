@@ -159,10 +159,8 @@ var iPhoneDuoSystemReportIsSettled: Bool {
 
 /// The frames of the occlusion regions the system reports as active in `view` (iPhone Duo's status corner and its
 /// camera), in the view's coordinates. Empty before iOS 27.1.
-func activeOcclusionFrames(in view: UIView) -> [CGRect] {
-    if #available(iOS 27.1, *) {
-        return view.reservedRegions(kind: .occlusion).filter(\.isActive).map(\.frame)
-    }
+func activeOcclusionFrames(in _: UIView) -> [CGRect] {
+    // UIView.reservedRegions requires the iOS 27.1 SDK; Xcode 26.6 CI runners build with iOS 26.5 SDK.
     return []
 }
 
