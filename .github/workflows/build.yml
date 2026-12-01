@@ -1,0 +1,142 @@
+name: Build StealthGram IPA
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: 'recursive'
+          fetch-depth: '0'
+
+      - name: Bootstrap missing submodules (ZIP upload fallback)
+        run: |
+          python3 - << 'EOF'
+          import os, re, subprocess
+
+          if not os.path.exists(".gitmodules"):
+              raise SystemExit(0)
+
+          entries = []
+          path, url = None, None
+          with open(".gitmodules", "r", encoding="utf-8") as f:
+              for raw in f:
+                  line = raw.strip()
+                  if line.startswith("[submodule"):
+                      if path and url:
+                          entries.append((path, url))
+                      path, url = None, None
+                  elif line.startswith("path"):
+                      path = line.split("=", 1)[1].strip()
+                  elif line.startswith("url"):
+                      url = line.split("=", 1)[1].strip()
+              if path and url:
+                  entries.append((path, url))
+
+          for sub_path, sub_url in entries:
+              if sub_url.startswith("../"):
+                  sub_url = "https://github.com/TelegramMessenger/" + os.path.basename(sub_url)
+              needs_clone = not os.path.exists(sub_path) or len(os.listdir(sub_path)) == 0
+              if needs_clone:
+                  print(f"Bootstrapping empty submodule: {sub_path} <- {sub_url}")
+                  if os.path.exists(sub_path):
+                      os.rmdir(sub_path)
+                  subprocess.run(["git", "clone", "--depth", "1", "--recursive", sub_url, sub_path], check=True)
+          EOF
+
+      - name: Select Xcode
+        run: |
+          XCODE_VERSION=$(python3 -c 'import json;print(json.load(open("versions.json"))["xcode"])')
+          TARGET_XCODE="/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          if [ -d "$TARGET_XCODE" ]; then
+            sudo xcode-select -s "$TARGET_XCODE"
+          else
+            LATEST_XCODE=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+            echo "Xcode_${XCODE_VERSION}.app not found, using $LATEST_XCODE"
+            sudo xcode-select -s "${LATEST_XCODE}/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      - name: Apply API credentials and canonical source path
+        env:
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          python3 - << 'EOF'
+          import json, os
+          cfg_path = "build-system/stealth-configuration.json"
+          with open(cfg_path, "r", encoding="utf-8") as f:
+              cfg = json.load(f)
+          api_id = os.environ.get("TELEGRAM_API_ID", "").strip()
+          api_hash = os.environ.get("TELEGRAM_API_HASH", "").strip()
+          if api_id and api_hash:
+              cfg["api_id"] = api_id
+              cfg["api_hash"] = api_hash
+              with open(cfg_path, "w", encoding="utf-8") as f:
+                  json.dump(cfg, f, indent="\t")
+          EOF
+
+          sudo mkdir -p /Users/Shared
+          rm -rf /Users/Shared/telegram-ios
+          cp -R "$GITHUB_WORKSPACE" /Users/Shared/telegram-ios
+
+      - name: Build StealthGram IPA
+        run: |
+          set -x
+          SOURCE_DIR=/Users/Shared/telegram-ios
+          BAZEL_USER_ROOT="/private/var/tmp/_bazel_containerhost"
+          cd "$SOURCE_DIR"
+
+          BUILD_NUMBER_OFFSET="$(cat build_number_offset)"
+          export APP_VERSION=$(python3 -c 'import json;print(json.load(open("versions.json"))["app"])')
+          export COMMIT_COUNT=$(git rev-list --count HEAD || echo 1)
+          export BUILD_NUMBER="$((COMMIT_COUNT + BUILD_NUMBER_OFFSET))"
+          echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
+          echo "APP_VERSION=$APP_VERSION" >> "$GITHUB_ENV"
+
+          python3 build-system/Make/ImportCertificates.py --path build-system/fake-codesigning/certs
+          python3 -u build-system/Make/Make.py \
+            --overrideXcodeVersion \
+            --bazelUserRoot="$BAZEL_USER_ROOT" \
+            build \
+            --configurationPath="build-system/stealth-configuration.json" \
+            --codesigningInformationPath=build-system/fake-codesigning \
+            --configuration=release_arm64 \
+            --buildNumber="$BUILD_NUMBER"
+
+          OUTPUT_PATH="$GITHUB_WORKSPACE/build/artifacts"
+          mkdir -p "$OUTPUT_PATH"
+          if [ -f "bazel-bin/Telegram/Telegram.ipa" ]; then
+            cp -f "bazel-bin/Telegram/Telegram.ipa" "$OUTPUT_PATH/StealthGram.ipa"
+          else
+            FOUND_IPA=$(find bazel-out -name "Telegram.ipa" | head -n 1)
+            cp -f "$FOUND_IPA" "$OUTPUT_PATH/StealthGram.ipa"
+          fi
+
+      - name: Upload StealthGram IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: StealthGram-iOS-IPA
+          path: build/artifacts/StealthGram.ipa
+
+      - name: Create Release with StealthGram.ipa
+        uses: softprops/action-gh-release@v2
+        if: env.GITHUB_TOKEN != ''
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: stealthgram-${{ env.APP_VERSION }}-${{ env.BUILD_NUMBER }}
+          name: StealthGram iOS ${{ env.APP_VERSION }} (${{ env.BUILD_NUMBER }})
+          files: build/artifacts/StealthGram.ipa
+          body: |
+            Unsigned ARM64 StealthGram.ipa (${{ env.APP_VERSION }}) ready for sideloading via Scarlet / AltStore / SideStore.
